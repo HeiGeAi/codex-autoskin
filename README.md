@@ -60,7 +60,7 @@ node scripts\set-theme.mjs aurora-veil fullscreen # 切主题 + 版式（banner 
 
 ## 工作原理与安全
 
-- **CDP 注入**：以 `--remote-debugging-port=9335` 启动 Store 版官方 `ChatGPT.exe`，通过 DevTools 协议往主渲染器注入一段 CSS + JS。端口只绑定**本机回环**，不要暴露到局域网。
+- **CDP 注入**：以 `--remote-debugging-port=9335` 启动 Store 版官方 `ChatGPT.exe`，通过 DevTools 协议往主渲染器注入一段 CSS + JS。端口只绑定**本机回环**，不要暴露到局域网。**本机威胁模型**：CDP 端口无认证，皮肤激活期间，同机同用户下的任何进程都能连上 9335 并完全控制 Codex 渲染器（读取会话、执行任意 JS、截屏）。不要一边运行不可信软件一边保持皮肤激活；不用皮肤时用 `restore-dream-skin.ps1` 关掉调试端口。
 - **不改任何官方文件**：不碰 `WindowsApps`、不碰 `app.asar`、不替换任何可执行文件，登录态/会话/插件全部保持原样。
 - **随时还原**：`scripts\restore-dream-skin.ps1` 现场移除并验证所有注入内容；加 `-Uninstall -RestoreBaseTheme` 连快捷方式和安装前的配色备份一起还原。live DOM 移除失败时，脚本仍会继续已请求的本地卸载和配色恢复阶段，最后以非零状态如实汇总。所有运行时状态都在 `%LOCALAPPDATA%\CodexDreamSkin`。
 - **Codex 更新后**：重跑一遍 `install` + `start` 即可，脚本每次动态发现当前 Appx 包，不存版本化路径。
