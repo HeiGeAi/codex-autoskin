@@ -21,8 +21,11 @@ function parseArgs(argv) {
     const arg = argv[i];
     if (arg === "--port") options.port = Number(argv[++i]);
     else if (arg === "--list") options.list = true;
-    else if (LAYOUTS.has(arg)) options.layout = arg;
     else if (!arg.startsWith("-") && !options.theme) options.theme = arg;
+    else if (!arg.startsWith("-") && !options.layout && LAYOUTS.has(arg)) options.layout = arg;
+    else if (!arg.startsWith("-") && !options.layout) {
+      throw new Error(`Unknown layout: ${arg} (expected one of: ${[...LAYOUTS].join(", ")})`);
+    }
     else throw new Error(`Unknown argument: ${arg}`);
   }
   if (!Number.isInteger(options.port) || options.port < 1024 || options.port > 65535) {
