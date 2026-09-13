@@ -84,7 +84,18 @@ class CdpSession {
     if (this.closed) return Promise.reject(new Error("CDP session is closed"));
     return new Promise((resolve, reject) => {
       const id = this.nextId++;
-      this.pending.set(id, { resolve, reject });
+      // A wedged renderer (half-open TCP, WebSocket that never fires close
+      // after sleep/wake) must not park the watch loop forever: time the
+      // request out and close the session so the loop rebuilds it.
+      const timeout = setTimeout(() => {
+        this.pending.delete(id);
+        this.close();
+        reject(new Error(`CDP request timed out: ${method}`));
+      }, 15000);
+      this.pending.set(id, {
+        resolve: (value) => { clearTimeout(timeout); resolve(value); },
+        reject: (error) => { clearTimeout(timeout); reject(error); },
+      });
       this.ws.send(JSON.stringify({ id, method, params }));
     });
   }
@@ -132,7 +143,7 @@ async function fetchTargets(port) {
   let lastError;
   for (const host of hosts) {
     try {
-      const response = await fetch(`http://${host}:${port}/json/list`);
+      const response = await fetch(`http://${host}:${port}/json/list`, { signal: AbortSignal.timeout(2000) });
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const targets = await response.json();
       preferredHost = host;
