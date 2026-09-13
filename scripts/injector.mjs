@@ -331,15 +331,59 @@ async function readRegularThemeFile(filePath, encoding = null) {
   return fs.readFile(filePath, encoding ?? undefined);
 }
 
+// Strip /* */ comments while respecting string literals: comment markers
+// inside quoted strings are content, not comments. Backslash escapes the next
+// character inside a string, so a quoted \" or \' never ends the string early.
+function stripCssComments(css) {
+  let result = "";
+  let quote = null;
+  for (let i = 0; i < css.length; i += 1) {
+    const char = css[i];
+    if (quote) {
+      result += char;
+      if (char === "\\") {
+        result += css[i + 1] ?? "";
+        i += 1;
+      } else if (char === quote) {
+        quote = null;
+      }
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      result += char;
+      continue;
+    }
+    if (char === "/" && css[i + 1] === "*") {
+      const end = css.indexOf("*/", i + 2);
+      i = end === -1 ? css.length : end + 1;
+      continue;
+    }
+    result += char;
+  }
+  return result;
+}
+
 // Split a CSS block body into top-level rules ({prelude, body}) without parsing
-// the full grammar. Comments must already be stripped.
+// the full grammar. Comments must already be stripped (see stripCssComments).
+// Braces inside quoted strings are content and do not affect nesting.
 function extractTopLevelRules(css) {
   const rules = [];
   let depth = 0;
   let preludeStart = 0;
   let bodyStart = -1;
+  let quote = null;
   for (let i = 0; i < css.length; i += 1) {
     const char = css[i];
+    if (quote) {
+      if (char === "\\") i += 1;
+      else if (char === quote) quote = null;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      quote = char;
+      continue;
+    }
     if (char === "{") {
       if (depth === 0) bodyStart = i + 1;
       depth += 1;
@@ -367,7 +411,7 @@ function extractTopLevelRules(css) {
 function validateExtraCssScope(css, themeName) {
   const errors = [];
   const scopeClass = `.dream-theme-${themeName}`;
-  const stripped = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  const stripped = stripCssComments(css);
   const checkRules = (blockCss) => {
     for (const rule of extractTopLevelRules(blockCss)) {
       if (rule.prelude.startsWith("@")) {
