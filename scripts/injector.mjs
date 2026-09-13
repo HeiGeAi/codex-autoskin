@@ -1,3 +1,4 @@
+import { constants as fsConstants } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -333,13 +334,38 @@ function normalizeStickers(name, config) {
 const MIME_BY_EXT = { ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp" };
 
 async function readRegularThemeFile(filePath, encoding = null) {
-  const stats = await fs.lstat(filePath);
-  if (!stats.isFile()) {
+  // lstat rejects symlinks outright. The open+fstat below then validates the
+  // SAME handle that is read, and O_NOFOLLOW (where the platform has it) turns
+  // a symlink swapped in between check and read into an error instead of a
+  // silent escape: lstat-then-readFile alone leaves that TOCTOU window open.
+  const linkStats = await fs.lstat(filePath);
+  if (!linkStats.isFile()) {
     const error = new Error("theme assets must be regular files");
     error.code = "DREAM_NON_REGULAR_FILE";
     throw error;
   }
-  return fs.readFile(filePath, encoding ?? undefined);
+  let handle;
+  try {
+    handle = await fs.open(filePath, fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0));
+  } catch (openError) {
+    if (openError.code === "ELOOP") {
+      const error = new Error("theme assets must be regular files");
+      error.code = "DREAM_NON_REGULAR_FILE";
+      throw error;
+    }
+    throw openError;
+  }
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile()) {
+      const error = new Error("theme assets must be regular files");
+      error.code = "DREAM_NON_REGULAR_FILE";
+      throw error;
+    }
+    return await handle.readFile(encoding ?? undefined);
+  } finally {
+    await handle.close();
+  }
 }
 
 // Strip /* */ comments while respecting string literals: comment markers
